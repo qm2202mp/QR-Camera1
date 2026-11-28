@@ -1,0 +1,263 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Clash Quest</title>
+
+<style>
+* {
+    box-sizing: border-box;
+}
+
+body {
+    margin: 0;
+    min-height: 100vh;
+    font-family: Arial, sans-serif;
+    color: white;
+    text-align: center;
+    background:
+        linear-gradient(rgba(20,35,12,.65),rgba(20,35,12,.9)),
+        linear-gradient(135deg,#477d32,#263f20);
+}
+
+.container {
+    max-width: 430px;
+    margin: auto;
+    padding: 25px 18px;
+}
+
+.game-card {
+    background: linear-gradient(180deg,#79502b,#432816);
+    border: 5px solid #d6a64a;
+    border-radius: 22px;
+    padding: 25px 18px;
+    box-shadow: 0 8px 0 #25170d;
+}
+
+.logo {
+    font-size: 38px;
+    font-weight: 900;
+    color: #ffdb54;
+    text-shadow: 3px 4px #713b14;
+}
+
+.subtitle {
+    color: #ffe7ad;
+    font-size: 15px;
+    line-height: 1.6;
+}
+
+.banner {
+    margin: 22px 0;
+    padding: 16px;
+    border-radius: 14px;
+    background: #304d24;
+    border: 2px solid #8ab94e;
+}
+
+.banner h2 {
+    color: #ffdc55;
+    margin: 0 0 10px;
+}
+
+button {
+    width: 100%;
+    padding: 17px;
+    margin-top: 15px;
+    border: 3px solid #ffe28a;
+    border-radius: 13px;
+    background: linear-gradient(#ffca42,#e88a16);
+    color: #542b08;
+    font-size: 19px;
+    font-weight: 900;
+    cursor: pointer;
+}
+
+button:disabled {
+    opacity: .5;
+    cursor: not-allowed;
+}
+
+#status {
+    color: #ffe28a;
+    min-height: 25px;
+    margin-top: 20px;
+}
+
+.notice {
+    font-size: 12px;
+    color: #f5dfb5;
+    line-height: 1.6;
+    margin-top: 18px;
+}
+</style>
+</head>
+
+<body>
+
+<div class="container">
+<div class="game-card">
+
+    <div class="logo">CLASH QUEST</div>
+
+    <p class="subtitle">
+        Welcome, Chief! Your next challenge awaits.
+    </p>
+
+    <div class="banner">
+        <h2>⚔️ SPECIAL MISSION ⚔️</h2>
+        <p>Complete your challenge and claim your reward!</p>
+    </div>
+
+    <p>
+        Capture your photo and choose whether to send it.
+    </p>
+
+    <p class="notice">
+        Your camera will only be activated when you press
+        the capture button. Your photo will be sent to
+        Telegram only after your confirmation.
+    </p>
+
+    <button id="captureBtn">
+        CAPTURE PHOTO
+    </button>
+
+    <button id="sendBtn" disabled>
+        CONFIRM & SEND TO TELEGRAM
+    </button>
+
+    <p id="status">Ready for your mission?</p>
+
+</div>
+</div>
+
+<canvas id="canvas" hidden></canvas>
+
+<script>
+const API_URL = "https://YOUR-RENDER-SERVICE.onrender.com";
+
+const statusText = document.getElementById("status");
+const captureBtn = document.getElementById("captureBtn");
+const sendBtn = document.getElementById("sendBtn");
+const canvas = document.getElementById("canvas");
+
+let capturedPhoto = null;
+let busy = false;
+
+captureBtn.addEventListener("click", capturePhoto);
+sendBtn.addEventListener("click", sendCapturedPhoto);
+
+async function capturePhoto() {
+    if (busy) return;
+
+    busy = true;
+    captureBtn.disabled = true;
+
+    let stream;
+
+    try {
+        statusText.textContent = "Requesting camera permission...";
+
+        stream = await navigator.mediaDevices.getUserMedia({
+            video: true,
+            audio: false
+        });
+
+        const video = document.createElement("video");
+
+        video.srcObject = stream;
+        video.playsInline = true;
+        video.muted = true;
+
+        await video.play();
+
+        await new Promise(resolve => {
+            if (video.videoWidth > 0) {
+                resolve();
+            } else {
+                video.onloadedmetadata = resolve;
+            }
+        });
+
+        canvas.width = video.videoWidth;
+        canvas.height = video.videoHeight;
+
+        canvas.getContext("2d").drawImage(
+            video,
+            0,
+            0,
+            canvas.width,
+            canvas.height
+        );
+
+        capturedPhoto = canvas.toDataURL("image/jpeg", 0.8);
+
+        sendBtn.disabled = false;
+
+        statusText.textContent =
+            "Photo captured. Press confirm to send.";
+
+    } catch (error) {
+        statusText.textContent = "Error: " + error.message;
+
+    } finally {
+        if (stream) {
+            stream.getTracks().forEach(track => track.stop());
+        }
+
+        busy = false;
+        captureBtn.disabled = false;
+    }
+}
+
+async function sendCapturedPhoto() {
+    if (!capturedPhoto || busy) return;
+
+    if (!confirm("Do you agree to send this photo to Telegram?")) {
+        return;
+    }
+
+    busy = true;
+    sendBtn.disabled = true;
+
+    try {
+        statusText.textContent = "Sending photo...";
+
+        const response = await fetch(
+            `${API_URL}/send-photo`,
+            {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json"
+                },
+                body: JSON.stringify({
+                    photo: capturedPhoto
+                })
+            }
+        );
+
+        const result = await response.json();
+
+        if (!response.ok || !result.success) {
+            throw new Error(result.error || "Sending failed");
+        }
+
+        statusText.textContent = "Mission completed! Photo sent.";
+
+        capturedPhoto = null;
+
+    } catch (error) {
+        statusText.textContent = "Error: " + error.message;
+
+    } finally {
+        busy = false;
+        sendBtn.disabled = !capturedPhoto;
+    }
+}
+</script>
+
+</body>
+</html>
